@@ -6,16 +6,28 @@ const status=t=>el('status').textContent=t;
 let activeUser=null, generation=0;
 async function load(){
  const g=++generation;
- const {data,error}=await db.from('products').select('name,size,color,quantity,cost_price,sale_price').order('name');
+ const {data,error}=await db.from('products').select('id,name,size,color,quantity,cost_price,sale_price,wholesale_price').order('name');
  if(g!==generation||!activeUser)return;
  if(error){status(error.message);return;}
- el('rows').replaceChildren();
+ products=data; renderSale(); el('rows').replaceChildren();
  for(const p of data){const tr=document.createElement('tr');for(const k of ['name','size','color','quantity','cost_price','sale_price']){const td=document.createElement('td');td.textContent=p[k]??'';tr.append(td);}el('rows').append(tr);}
  status('تم تحديث المخزون');
 }
-function show(session){activeUser=session?.user??null;el('login').hidden=!!activeUser;el('app').hidden=!activeUser;if(activeUser)void load();else{generation++;el('rows').replaceChildren();el('productForm').reset();}}
+function show(session){activeUser=session?.user??null;el('login').hidden=!!activeUser;el('app').hidden=!activeUser;if(activeUser)void load();else{generation++;products=[];cart.clear();renderSale();el('rows').replaceChildren();el('productForm').reset();}}
 el('loginForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const f=new FormData(e.target);const {error}=await db.auth.signInWithPassword({email:String(f.get('email')).trim(),password:String(f.get('password'))});if(error)status('تعذر تسجيل الدخول: '+error.message);else e.target.reset();}catch(err){status(String(err));}finally{b.disabled=false;}};
 el('logout').onclick=async()=>{const {error}=await db.auth.signOut();status(error?error.message:'تم تسجيل الخروج');};
 el('refresh').onclick=()=>void load();
 el('productForm').onsubmit=async e=>{e.preventDefault();if(!activeUser)return;const b=e.target.querySelector('button');b.disabled=true;try{const p=Object.fromEntries(new FormData(e.target));for(const k of ['quantity','cost_price','sale_price','wholesale_price'])p[k]=Number(p[k]);if(!p.name.trim()||!Number.isInteger(p.quantity)||['quantity','cost_price','sale_price','wholesale_price'].some(k=>!Number.isFinite(p[k])||p[k]<0))throw Error('راجع البيانات');p.name=p.name.trim();const {error}=await db.from('products').insert(p);if(error)throw error;e.target.reset();await load();status('تم حفظ المنتج');}catch(err){status(err.message??String(err));}finally{b.disabled=false;}};
 db.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>show(session),0);});
+
+let products=[],cart=new Map();
+const panel=document.createElement('section');
+panel.innerHTML='<h2>فاتورة بيع</h2><form id="saleForm"><label>العميل <input id="customer"></label><label>نوع البيع <select id="saleType"><option value="retail">قطاعي</option><option value="wholesale">جملة</option></select></label><label>المنتج <select id="saleProduct"></select></label><label>الكمية <input id="saleQty" type="number" min="1" value="1"></label><button type="button" id="addLine">إضافة للفاتورة</button><div id="cartLines"></div><label>الخصم <input id="discount" type="number" min="0" step="0.01" value="0"></label><label>المدفوع <input id="paid" type="number" min="0" step="0.01" value="0"></label><button type="button" id="fullPay">دفع كامل</button><label>طريقة الدفع <select id="payment"><option value="cash">نقدي</option><option value="card">بطاقة</option><option value="transfer">تحويل</option><option value="credit">آجل</option></select></label><p id="saleTotals"></p><button>حفظ الفاتورة</button></form><p id="saleMessage" role="status"></p>';
+el('app').append(panel);
+const price=p=>Number(el('saleType').value==='wholesale'?p.wholesale_price:p.sale_price);
+function totals(){let total=0,cost=0;for(const [id,q] of cart){const p=products.find(x=>x.id===id);if(p){total+=price(p)*q;cost+=Number(p.cost_price)*q;}}return {total:total-Number(el('discount').value),cost};}
+function renderSale(){const s=el('saleProduct'),old=s.value;s.replaceChildren();for(const p of products){const o=document.createElement('option');o.value=p.id;o.textContent=[p.name,p.size,p.color,'متاح: '+p.quantity].join(' | ');s.append(o);}if(products.some(p=>p.id===old))s.value=old;const lines=el('cartLines');lines.replaceChildren();for(const [id,q] of cart){const p=products.find(x=>x.id===id);if(!p)continue;const row=document.createElement('p');row.textContent=p.name+' × '+q+' = '+(price(p)*q).toFixed(2)+' ';const b=document.createElement('button');b.type='button';b.textContent='حذف';b.onclick=()=>{cart.delete(id);renderSale();};row.append(b);lines.append(row);}const t=totals();el('saleTotals').textContent='الصافي: '+t.total.toFixed(2)+' | الربح المتوقع: '+(t.total-t.cost).toFixed(2)+' | المتبقي: '+(t.total-Number(el('paid').value)).toFixed(2);}
+el('addLine').onclick=()=>{const p=products.find(x=>x.id===el('saleProduct').value),q=Number(el('saleQty').value);if(!p||!Number.isInteger(q)||q<=0||q+(cart.get(p.id)||0)>p.quantity){el('saleMessage').textContent='راجع الكمية المتاحة';return;}cart.set(p.id,q+(cart.get(p.id)||0));renderSale();};
+for(const id of ['saleType','discount','paid'])el(id).oninput=renderSale;
+el('fullPay').onclick=()=>{el('paid').value=Math.max(0,totals().total).toFixed(2);renderSale();};
+el('saleForm').onsubmit=async e=>{e.preventDefault();if(!activeUser||!cart.size)return;const b=e.submitter;b.disabled=true;try{const {data,error}=await db.rpc('create_sale',{p_items:Array.from(cart,([product_id,quantity])=>({product_id,quantity})),p_customer:el('customer').value,p_sale_type:el('saleType').value,p_payment_method:el('payment').value,p_discount:Number(el('discount').value),p_paid:Number(el('paid').value)});if(error)throw error;cart.clear();e.target.reset();el('saleMessage').textContent='تم حفظ الفاتورة: '+data;await load();}catch(err){el('saleMessage').textContent='تعذر حفظ الفاتورة: '+err.message;}finally{b.disabled=false;}};
