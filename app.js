@@ -58,3 +58,11 @@ async function printSale(s){
  const style=document.createElement('style');style.textContent='@media print {body > *:not(#printReceipt){display:none!important} #printReceipt{display:block!important;background:white;color:black}}';receipt.append(style);
  const b=document.createElement('button');b.textContent='طباعة';b.onclick=()=>{b.hidden=true;close.hidden=true;window.print();b.hidden=false;close.hidden=false;};const close=document.createElement('button');close.textContent='إغلاق';close.onclick=()=>receipt.remove();receipt.append(b,close);document.body.append(receipt);receipt.scrollIntoView();
 }
+
+const cashPanel=document.createElement('section');cashPanel.id='cashPanel';cashPanel.innerHTML='<h2>الخزينة</h2><button id="cashRefresh">تحديث الخزينة</button><p id="cashSummary"></p><div id="cashRows"></div>';el('app').append(cashPanel);
+async function cashLoad(){const u=activeUser?.id;if(!u)return;const {data,error}=await db.from('cash_transactions').select('transaction_type,amount,description,payment_method').eq('user_id',u);if(activeUser?.id!==u)return;el('cashRows').replaceChildren();if(error){el('cashSummary').textContent=error.message;return;}let income=0,out=0,other=0;for(const t of data){const a=Number(t.amount);if(t.transaction_type==='income')income+=a;else if(t.transaction_type==='expense')out+=a;else other+=a;const p=document.createElement('p');p.textContent=[t.description,t.transaction_type,t.payment_method,a.toFixed(2)+' جنيه'].join(' | ');el('cashRows').append(p);}el('cashSummary').textContent='المقبوضات: '+income.toFixed(2)+' | المصروفات المسجلة كـ expense: '+out.toFixed(2)+' | حركات أخرى: '+other.toFixed(2);}
+el('cashRefresh').onclick=cashLoad;
+const nav=document.createElement('section');nav.innerHTML='<h2>القائمة الرئيسية</h2>';el('app').prepend(nav);
+const sections=Array.from(el('app').children).filter(x=>x.tagName==='SECTION'&&x!==nav);
+for(const [i,label] of ['إضافة منتج','المخزون','فاتورة بيع','سجل الفواتير','الخزينة'].entries()){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{sections.forEach((s,j)=>s.hidden=j!==i);if(i===4)void cashLoad();sections[i]?.scrollIntoView({behavior:'smooth'});};nav.append(b);}
+const all=document.createElement('button');all.textContent='عرض كل الأقسام';all.onclick=()=>sections.forEach(s=>s.hidden=false);nav.append(all);
