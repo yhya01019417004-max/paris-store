@@ -5,16 +5,16 @@ const el=id=>document.getElementById(id);
 const status=t=>el('status').textContent=t;
 let activeUser=null, generation=0;
 async function load(){
- const g=++generation;
- const {data,error}=await db.from('products').select('id,name,barcode,size,color,quantity,cost_price,sale_price,wholesale_price').order('name');
- if(g!==generation||!activeUser)return;
+ const g=++generation,u=activeUser?.id;if(!u)return;
+ const {data,error}=await db.from('products').select('id,name,barcode,size,color,quantity,cost_price,sale_price,wholesale_price').eq('user_id',u).order('name');
+ if(g!==generation||activeUser?.id!==u)return;
  if(error){status(error.message);return;}
  products=data; renderSale(); void historyLoad(); renderStock(); status('تم تحديث المخزون');
 }
 function renderStock(){const q=el('stockSearch').value.trim().toLowerCase();const data=products.filter(p=>[p.name,p.barcode,p.size,p.color].some(v=>String(v??'').toLowerCase().includes(q)));el('rows').replaceChildren();
  for(const p of data){const tr=document.createElement('tr');for(const k of ['name','size','color','quantity','cost_price','sale_price']){const td=document.createElement('td');td.textContent=p[k]??'';tr.append(td);}const td=document.createElement('td'),b=document.createElement('button');b.textContent='تعديل';b.onclick=()=>editProduct(p);td.append(b);tr.append(td);el('rows').append(tr);}
 }
-function show(session){activeUser=session?.user??null;el('login').hidden=!!activeUser;el('app').hidden=!activeUser;if(activeUser)void load();else{generation++;products=[];cart.clear();purchaseCart=[];purchaseRender();renderSale();historyRows.replaceChildren();historySummary.textContent='';el('rows').replaceChildren();el('productForm').reset();}}
+function show(session){const next=session?.user??null;const changed=activeUser?.id!==next?.id||!next;activeUser=next;el('login').hidden=!!activeUser;el('app').hidden=!activeUser;if(changed){generation++;products=[];cart.clear();purchaseCart=[];for(const f of el('app').querySelectorAll('form'))f.reset();for(const id of ['rows','historyRows','historySummary','cashBalance','cashChannels','cashSummary','cashRows','expenseRows','expenseStatus','capitalRows','capitalStatus','supplierRows','purchaseHistory','supplierStatus','purchaseSupplier','paySupplier','purchaseProduct','returnSale','returnItem','returnStatus','reportGrid','reportStatus','collectSale','collectStatus','prPurchase','prItem','prStatus','periodGrid','periodStatus','saleMessage'])el(id)?.replaceChildren();el('stockSearch').value='';el('printReceipt')?.remove();if(editDialog.open)editDialog.close();editId=null;editOwner=null;purchaseRender();renderSale();sections.forEach(s=>s.hidden=true);nav.querySelectorAll('.navTile').forEach(x=>x.classList.remove('selected'));}if(activeUser)void load();}
 el('loginForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const f=new FormData(e.target);const {error}=await db.auth.signInWithPassword({email:String(f.get('email')).trim(),password:String(f.get('password'))});if(error)status('تعذر تسجيل الدخول: '+error.message);else e.target.reset();}catch(err){status(String(err));}finally{b.disabled=false;}};
 el('logout').onclick=async()=>{const {error}=await db.auth.signOut();status(error?error.message:'تم تسجيل الخروج');};
 el('refresh').onclick=()=>void load();
