@@ -40,11 +40,11 @@ const historyRows=el('historyRows'),historySummary=el('historySummary');
 let historyGeneration=0;
 async function historyLoad(){
  const g=++historyGeneration,u=activeUser?.id;if(!u)return;
- const {data,error}=await db.from('sales').select('id,invoice_number,customer_name,sale_type,total_amount,total_cost,paid_amount,discount,payment_method').eq('user_id',u);
+ const {data,error}=await db.from('sales').select('id,invoice_number,customer_name,sale_type,total_amount,total_cost,paid_amount,discount,payment_method,sale_items(unit_cost,sale_returns(quantity,refund_amount,credit_amount))').eq('user_id',u);
  if(g!==historyGeneration||activeUser?.id!==u)return;
  if(error){historySummary.textContent=error.message;return;}
  let total=0,cost=0,paid=0;historyRows.replaceChildren();
- for(const s of data){total+=Number(s.total_amount);cost+=Number(s.total_cost);paid+=Number(s.paid_amount);const p=document.createElement('p');p.textContent='فاتورة '+(s.invoice_number||s.id)+' | '+(s.customer_name||'عميل نقدي')+' | '+s.total_amount+' جنيه';const b=document.createElement('button');b.textContent='عرض وطباعة';b.onclick=()=>printSale(s);p.append(b);historyRows.append(p);}
+ for(const s of data){let returned=0,refund=0,returnedCost=0;for(const i of s.sale_items||[]){for(const r of i.sale_returns||[]){returned+=Number(r.refund_amount)+Number(r.credit_amount);refund+=Number(r.refund_amount);returnedCost+=Number(r.quantity)*Number(i.unit_cost);}}s.netTotal=Number(s.total_amount)-returned;s.netPaid=Number(s.paid_amount)-refund;s.returned=returned;total+=s.netTotal;cost+=Number(s.total_cost)-returnedCost;paid+=s.netPaid;const p=document.createElement('p');p.textContent='فاتورة '+(s.invoice_number||s.id)+' | '+(s.customer_name||'عميل نقدي')+' | '+s.netTotal.toFixed(2)+' جنيه صافي';const b=document.createElement('button');b.textContent='عرض وطباعة';b.onclick=()=>printSale(s);p.append(b);historyRows.append(p);}
  historySummary.textContent='إجمالي الفواتير: '+data.length+' | المبيعات: '+total.toFixed(2)+' | مجمل الربح: '+(total-cost).toFixed(2)+' | المحصل حسب الفواتير: '+paid.toFixed(2)+' | المتبقي: '+(total-paid).toFixed(2);
 }
 el('historyRefresh').onclick=historyLoad;
@@ -55,7 +55,7 @@ async function printSale(s){
  if(error){historySummary.textContent=error.message;return;}
  const receipt=document.createElement('section');receipt.id='printReceipt';
  const old=el('printReceipt');if(old)old.remove();
- for(const line of ['PARIS STORE','فاتورة '+(s.invoice_number||s.id),'العميل: '+(s.customer_name||'غير محدد'),...data.map(i=>i.product_name+' × '+i.quantity+' — '+i.unit_price+' جنيه للقطعة'),'الخصم: '+s.discount,'الإجمالي: '+s.total_amount,'المدفوع: '+s.paid_amount,'المتبقي: '+(Number(s.total_amount)-Number(s.paid_amount))]){const p=document.createElement('p');p.textContent=line;receipt.append(p);}
+ for(const line of ['PARIS STORE','فاتورة '+(s.invoice_number||s.id),'العميل: '+(s.customer_name||'غير محدد'),...data.map(i=>i.product_name+' × '+i.quantity+' — '+i.unit_price+' جنيه للقطعة'),'الخصم: '+s.discount,'الإجمالي: '+s.total_amount,'المدفوع: '+s.paid_amount,'المرتجعات: '+(s.returned||0),'الصافي بعد المرتجعات: '+(s.netTotal??s.total_amount),'صافي المحصل: '+(s.netPaid??s.paid_amount),'المتبقي: '+((s.netTotal??Number(s.total_amount))-(s.netPaid??Number(s.paid_amount)))]){const p=document.createElement('p');p.textContent=line;receipt.append(p);}
  const style=document.createElement('style');style.textContent='@media print {body > *:not(#printReceipt){display:none!important} #printReceipt{display:block!important;background:white;color:black}}';receipt.append(style);
  const b=document.createElement('button');b.textContent='طباعة';b.onclick=()=>{b.hidden=true;close.hidden=true;window.print();b.hidden=false;close.hidden=false;};const close=document.createElement('button');close.textContent='إغلاق';close.onclick=()=>receipt.remove();receipt.append(b,close);document.body.append(receipt);receipt.scrollIntoView();
 }
